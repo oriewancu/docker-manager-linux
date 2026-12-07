@@ -301,10 +301,13 @@ class DockerManagerTUI:
 
         self.put(0, 2, " DOCKER MANAGER LINUX ", self.color(1, True))
         header_x = max(2, width - 25)
-        self.put(0, header_x, " [q] Quit  [r] Refresh ", self.color(7))
-        self.click_regions.append((0, header_x + 1, header_x + 8, "key", ord("q")))
-        refresh_x = header_x + 11
-        self.click_regions.append((0, refresh_x, header_x + 24, "key", ord("r")))
+        header = " [q] Quit  [r] Refresh "
+        self.put(0, header_x, header, self.color(7))
+        for label, key in (("[q] Quit", ord("q")), ("[r] Refresh", ord("r"))):
+            label_x = header.find(label)
+            self.click_regions.append(
+                (0, header_x + label_x, header_x + label_x + len(label), "key", key)
+            )
         self.put(1, 1, "\u2500" * (width - 2), self.color(1))
         labels = "   ".join(
             f"[{index + 1}] {name}" if index != self.page else f"\u25b6 {index + 1} {name}"
@@ -336,14 +339,36 @@ class DockerManagerTUI:
         footer_x = 2
         self.put(height - 1, footer_x, footer, self.color(7))
         footer_actions = {
-            0: ("[s]", ord("s"), "[x]", ord("x"), "[i]", ord("i"), "[m]", ord("m")),
-            1: ("[x]", ord("x"), "[R]", ord("R"), "[l]", ord("l"), "[i]", ord("i"), "[d]", ord("d")),
-            2: ("[s]", ord("s"), "[i]", ord("i"), "[d]", ord("d")),
-            3: ("[u]", ord("u"), "[d]", ord("d"), "[p]", ord("p")),
+            0: (
+                ("[s] Start Docker", ord("s")),
+                ("[x] Stop Docker", ord("x")),
+                (
+                    "[i] Install Docker"
+                    if self.service_status == "not installed"
+                    else "[i] Install status",
+                    ord("i"),
+                ),
+                ("[m] Manual guide", ord("m")),
+            ),
+            1: (
+                ("[x] Stop", ord("x")),
+                ("[R] Restart", ord("R")),
+                ("[l] Logs", ord("l")),
+                ("[i] Detail Information", ord("i")),
+                ("[d] Delete", ord("d")),
+            ),
+            2: (
+                ("[s] Start", ord("s")),
+                ("[i] Detail Information", ord("i")),
+                ("[d] Delete", ord("d")),
+            ),
+            3: (
+                ("[u] Compose up", ord("u")),
+                ("[d] Compose down", ord("d")),
+                ("[p] Path", ord("p")),
+            ),
         }
-        for action_index in range(0, len(footer_actions.get(self.page, ())), 2):
-            label = str(footer_actions[self.page][action_index])
-            key = int(footer_actions[self.page][action_index + 1])
+        for label, key in footer_actions.get(self.page, ()):
             label_x = footer.find(label)
             if label_x >= 0:
                 label_x += footer_x
@@ -852,16 +877,36 @@ class DockerManagerTUI:
         start_y = max(4, (height - len(wrapped) - 4) // 2)
         for offset, line in enumerate(wrapped):
             self.put(start_y + offset, 3, line, self.color(4, True), width=width - 6)
-        self.put(height - 2, 2, "[y] Confirm    [any other key] Cancel", self.color(7))
+        buttons = "[y] Confirm    [any other key] Cancel"
+        self.put(height - 2, 2, buttons, self.color(7))
         self.screen.refresh()
-        key = self.screen.getch()
-        while key == curses.KEY_MOUSE:
-            try:
-                curses.getmouse()
-            except curses.error:
-                pass
+        confirm_label = "[y] Confirm"
+        cancel_label = "[any other key] Cancel"
+        confirm_x = 2 + buttons.find(confirm_label)
+        cancel_x = 2 + buttons.find(cancel_label)
+        confirmation_click_regions = (
+            (height - 2, confirm_x, confirm_x + len(confirm_label), True),
+            (height - 2, cancel_x, cancel_x + len(cancel_label), False),
+        )
+        while True:
             key = self.screen.getch()
-        return key in (ord("y"), ord("Y"))
+            if key != curses.KEY_MOUSE:
+                return key in (ord("y"), ord("Y"))
+            try:
+                _device_id, x, y, _z, bstate = curses.getmouse()
+            except curses.error:
+                continue
+            click_mask = (
+                getattr(curses, "BUTTON1_CLICKED", 0)
+                | getattr(curses, "BUTTON1_DOUBLE_CLICKED", 0)
+                | getattr(curses, "BUTTON1_PRESSED", 0)
+                | getattr(curses, "BUTTON1_RELEASED", 0)
+            )
+            if not click_mask or not (bstate & click_mask):
+                continue
+            for region_y, x_start, x_end, result in confirmation_click_regions:
+                if y == region_y and x_start <= x < x_end:
+                    return result
 
     def show_text(self, title: str, lines: list[str]) -> None:
         height, width = self.screen.getmaxyx()

@@ -280,8 +280,53 @@ class DockerServiceTests(unittest.TestCase):
         manager.screen = screen
         manager.colors = False
 
-        with patch("docker_manager.curses.getmouse", return_value=(0, 3, 10, 0, curses.BUTTON1_RELEASED)):
+        with patch("docker_manager.curses.getmouse", return_value=(0, 3, 11, 0, curses.BUTTON1_RELEASED)):
             self.assertTrue(manager.confirm("Run action?"))
+
+    def test_confirmation_can_be_accepted_or_cancelled_with_mouse(self):
+        manager = DockerManagerTUI.__new__(DockerManagerTUI)
+        manager.colors = False
+
+        for label, expected in (("[y] Confirm", True), ("[any other key] Cancel", False)):
+            screen = FakeScreen(key=curses.KEY_MOUSE)
+            manager.screen = screen
+            x = 2 + "[y] Confirm    [any other key] Cancel".find(label)
+            with patch(
+                "docker_manager.curses.getmouse",
+                return_value=(0, x, screen.height - 2, 0, curses.BUTTON1_CLICKED),
+            ):
+                self.assertEqual(manager.confirm("Run action?"), expected)
+
+    def test_footer_click_regions_cover_the_full_action_labels(self):
+        manager = DockerManagerTUI.__new__(DockerManagerTUI)
+        manager.screen = FakeScreen(height=20, width=120)
+        manager.colors = False
+        manager.message = ""
+        manager.message_kind = "info"
+        manager.service_status = "active"
+        manager.draw_overview = Mock()
+        manager.draw_containers = Mock()
+        manager.draw_projects = Mock()
+        manager.draw_help = Mock()
+
+        for page in range(4):
+            manager.page = page
+            manager.draw()
+            footer_y = manager.screen.height - 1
+            regions = {
+                (start, end)
+                for y, start, end, kind, _payload in manager.click_regions
+                if y == footer_y and kind == "key"
+            }
+            footer_labels = manager.footer_text().split("  ")
+            expected_regions = {
+                (
+                    2 + manager.footer_text().find(label),
+                    2 + manager.footer_text().find(label) + len(label),
+                )
+                for label in footer_labels
+            }
+            self.assertEqual(regions, expected_regions)
 
     def test_mouse_click_selects_container_row(self):
         manager = DockerManagerTUI.__new__(DockerManagerTUI)
