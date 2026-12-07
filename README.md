@@ -1,0 +1,70 @@
+# Docker Manager Linux
+
+A keyboard-driven terminal user interface for Docker on Linux, inspired by the
+compact layouts of tools such as `htop` and `btop`. It uses Python's standard
+library only; no Python packages need to be installed.
+
+## Requirements
+
+- Linux
+- Python 3.9 or newer, including the standard-library `curses` module
+- Docker Engine and the Docker CLI for container and Compose actions
+- `systemctl` and sudo access to manage the Docker service
+
+Docker is optional when installing the app. The overview includes an installer
+that downloads Docker's official convenience script from `get.docker.com` and
+runs it with sudo only after confirmation. Review the [official Engine
+installation guide](https://docs.docker.com/engine/install/) for distribution-
+specific instructions and production recommendations.
+
+## Install
+
+From a checkout of this repository:
+
+```bash
+./install.sh
+```
+
+The installer checks Python and `curses` first. If they are missing, it offers
+to install the required packages using a detected package manager, or prints
+instructions for manual installation. It installs the app under
+`~/.local/share/docker-manager-linux` and creates the launcher
+`~/.local/bin/docker-manager-linux`.
+
+If `~/.local/bin` is not on `PATH`, run the launcher by its full path or add
+that directory to your shell's `PATH`.
+
+## Use
+
+```bash
+docker-manager-linux
+```
+
+Use the number keys to switch pages, Up/Down or `j`/`k` to select items, and
+`q` to quit. The Help page lists the actions available on each page. Operations
+that change the Docker service, containers, or Compose projects ask for
+confirmation. Service actions use `sudo -A`; container actions use the current
+user's Docker CLI permissions.
+
+The default Compose collection directory is `~/Projects/docker`. Projects
+containing `compose.yaml`, `compose.yml`, `docker-compose.yaml`, or
+`docker-compose.yml` are detected in that directory and its immediate
+subdirectories. Select a project and press `u` to run `docker compose up -d`.
+Press `p` to choose another collection directory; the choice is stored in
+`${XDG_CONFIG_HOME:-~/.config}/docker-manager-linux/config.json`.
+
+Removing a running container stops it first. Container removal does not pass
+Docker's `--volumes` option. Compose projects are started with `up -d`; the app
+does not delete Compose resources or volumes.
+
+## Uninstall
+
+Run the installed uninstaller:
+
+```bash
+~/.local/share/docker-manager-linux/uninstall.sh
+```
+
+Choose application-only removal or full removal. Full removal also deletes the
+app's settings and cache. Neither option removes Docker, containers, images,
+volumes, or other Docker data.
