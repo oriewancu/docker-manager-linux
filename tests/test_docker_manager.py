@@ -7,7 +7,14 @@ import unittest
 from unittest.mock import Mock, patch
 from pathlib import Path
 
-from docker_manager import DockerManagerTUI, discover_compose_projects, parse_containers, run_command
+from docker_manager import (
+    DockerManagerTUI,
+    discover_compose_projects,
+    format_ports,
+    parse_containers,
+    run_command,
+    truncate_text,
+)
 
 
 class FakeScreen:
@@ -74,6 +81,22 @@ class ContainerParsingTests(unittest.TestCase):
         self.assertEqual(containers[0].state, "running")
         self.assertEqual(containers[0].ports, "0.0.0.0:8080->80/tcp")
 
+    def test_formats_published_ports_and_removes_duplicate_wildcard_bindings(self):
+        self.assertEqual(
+            format_ports("0.0.0.0:8083->8082/tcp, :::8083->8082/tcp"),
+            "8083:8082/tcp",
+        )
+
+    def test_formats_ports_without_losing_specific_bind_address_or_exposed_ports(self):
+        self.assertEqual(
+            format_ports("127.0.0.1:8083->8082/tcp, 5432/tcp"),
+            "127.0.0.1:8083->8082/tcp, 5432/tcp",
+        )
+
+    def test_truncates_long_cell_values_with_an_ellipsis(self):
+        self.assertEqual(truncate_text("confluentinc/cp-kafka-rest", 12), "confluentin…")
+        self.assertEqual(truncate_text("image", 5), "image")
+
     def test_running_and_stopped_lists_show_ports_column(self):
         containers = parse_containers(
             "\n".join(
@@ -82,7 +105,7 @@ class ContainerParsingTests(unittest.TestCase):
                     {
                         "ID": "run123",
                         "Names": "web",
-                        "Image": "nginx",
+                        "Image": "confluentinc/cp-kafka-rest:7.6.1",
                         "Ports": "0.0.0.0:8080->80/tcp",
                         "State": "running",
                         "Status": "Up",
@@ -106,12 +129,14 @@ class ContainerParsingTests(unittest.TestCase):
         manager.docker_error = None
         manager.click_regions = []
 
-        for page, port in ((1, "0.0.0.0:8080->80/tcp"), (2, "5432/tcp")):
+        for page, port in ((1, "8080:80/tcp"), (2, "5432/tcp")):
             manager.screen.erase()
             manager.draw_containers(page)
             self.assertIn("PORTS", manager.screen.lines[6])
             self.assertEqual(len(manager.screen.lines[7]), len(manager.screen.lines[6]))
             self.assertIn(port, manager.screen.lines[8])
+            if page == 1:
+                self.assertIn("…", manager.screen.lines[8])
 
     def test_detail_action_is_available_on_running_and_stopped_pages(self):
         manager = DockerManagerTUI.__new__(DockerManagerTUI)
@@ -139,7 +164,14 @@ class ContainerParsingTests(unittest.TestCase):
         manager = DockerManagerTUI.__new__(DockerManagerTUI)
         manager.show_text = Mock()
         container = parse_containers(
-            json.dumps({"ID": "abc123", "Names": "web", "State": "running"})
+            json.dumps(
+                {
+                    "ID": "abc123",
+                    "Names": "web",
+                    "Image": "confluentinc/cp-kafka-rest:7.6.1",
+                    "State": "running",
+                }
+            )
         )[0]
         run.return_value = subprocess.CompletedProcess(
             ["docker", "inspect"], 0, stdout='[{"Id":"abc123"}]', stderr=""
@@ -149,7 +181,19 @@ class ContainerParsingTests(unittest.TestCase):
 
         run.assert_called_once_with(["docker", "inspect", "abc123"], timeout=60)
         manager.show_text.assert_called_once_with(
-            "Details: web", ['[', '  {', '    "Id": "abc123"', "  }", "]"]
+            "Details: web",
+            [
+                "Name: web",
+                "Image: confluentinc/cp-kafka-rest:7.6.1",
+                "Ports: None",
+                "",
+                "Docker inspect:",
+                "[",
+                "  {",
+                '    "Id": "abc123"',
+                "  }",
+                "]",
+            ],
         )
 
     def test_command_timeout_is_reported(self):

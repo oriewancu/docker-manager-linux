@@ -114,6 +114,42 @@ def parse_containers(output: str) -> list[Container]:
     return containers
 
 
+def format_ports(ports: str) -> str:
+    formatted: list[str] = []
+    for port in ports.split(","):
+        port = port.strip()
+        if not port:
+            continue
+        if "->" not in port:
+            formatted.append(port)
+            continue
+
+        host, container = port.split("->", 1)
+        if ":" not in host:
+            formatted.append(port)
+            continue
+
+        host_address, host_port = host.rsplit(":", 1)
+        if host_address.strip("[]") in ("", "0.0.0.0", "::"):
+            display_port = f"{host_port}:{container}"
+        else:
+            display_port = f"{host}->{container}"
+        if display_port not in formatted:
+            formatted.append(display_port)
+
+    return ", ".join(formatted)
+
+
+def truncate_text(value: str, width: int) -> str:
+    if width <= 0:
+        return ""
+    if len(value) <= width:
+        return value
+    if width == 1:
+        return "…"
+    return f"{value[:width - 1]}…"
+
+
 def run_command(
     args: Sequence[str],
     *,
@@ -394,11 +430,11 @@ class DockerManagerTUI:
             y = 8 + row
             attr = self.color(5, True) if start + row == selected else self.color(7)
             line = (
-                f"{container.name[:name_width]:<{name_width}} "
-                f"{container.image[:image_width]:<{image_width}} "
-                f"{container.ports[:ports_width]:<{ports_width}} "
-                f"{container.status[:status_width]:<{status_width}} "
-                f"{container.container_id[:id_width]}"
+                f"{truncate_text(container.name, name_width):<{name_width}} "
+                f"{truncate_text(container.image, image_width):<{image_width}} "
+                f"{truncate_text(format_ports(container.ports), ports_width):<{ports_width}} "
+                f"{truncate_text(container.status, status_width):<{status_width}} "
+                f"{truncate_text(container.container_id, id_width)}"
             )
             self.put(y, 3, line, attr, width=width - 6)
             self.click_regions.append((y, 3, width - 3, "row", start + row))
@@ -646,10 +682,18 @@ class DockerManagerTUI:
             self.set_message((result.stderr or result.stdout).strip() or "Could not inspect container.", "error")
             return
         try:
-            details = json.dumps(json.loads(result.stdout), indent=2).splitlines()
+            inspect_data = json.dumps(json.loads(result.stdout), indent=2).splitlines()
         except json.JSONDecodeError as error:
             self.set_message(f"Could not parse container details: {error}", "error")
             return
+        details = [
+            f"Name: {container.name}",
+            f"Image: {container.image}",
+            f"Ports: {format_ports(container.ports) or 'None'}",
+            "",
+            "Docker inspect:",
+            *inspect_data,
+        ]
         self.show_text(f"Details: {container.name}", details)
 
     def handle_project_key(self, key: int) -> None:
