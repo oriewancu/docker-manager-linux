@@ -186,14 +186,17 @@ class DockerManagerTUI:
         self.docker_error = None
         self.containers = []
         if shutil.which("docker"):
-            try:
-                result = run_command(["docker", "ps", "-a", "--no-trunc", "--format", "{{json .}}"])
-                if result.returncode == 0:
-                    self.containers = parse_containers(result.stdout)
-                else:
-                    self.docker_error = (result.stderr or result.stdout).strip()
-            except RuntimeError as error:
-                self.docker_error = str(error)
+            if self.service_status in ("inactive", "not installed"):
+                self.docker_error = f"Docker service is {self.service_status}."
+            else:
+                try:
+                    result = run_command(["docker", "ps", "-a", "--no-trunc", "--format", "{{json .}}"])
+                    if result.returncode == 0:
+                        self.containers = parse_containers(result.stdout)
+                    else:
+                        self.docker_error = (result.stderr or result.stdout).strip()
+                except RuntimeError as error:
+                    self.docker_error = str(error)
         self.projects = discover_compose_projects(self.collection_path)
 
     @staticmethod
@@ -205,6 +208,17 @@ class DockerManagerTUI:
         else:
             return "service manager unavailable"
         status = (result.stdout or result.stderr).strip()
+        lowered_status = status.casefold()
+        if (
+            result.returncode == 4
+            or "could not be found" in lowered_status
+            or "unrecognized service" in lowered_status
+        ):
+            return "not installed"
+        if "not running" in lowered_status:
+            return "inactive"
+        if " is running" in lowered_status:
+            return "active"
         if status:
             return status
         return "unknown"
@@ -252,18 +266,18 @@ class DockerManagerTUI:
         else:
             self.draw_help()
 
-        footer_y = height - 2
-        self.put(footer_y, 1, "\u2500" * (width - 2), self.color(1))
         if self.message:
             pair = 3 if self.message_kind == "error" else 4 if self.message_kind == "warning" else 2
-            self.put(height - 1, 2, self.message, self.color(pair, True))
-        else:
-            self.put(height - 1, 2, self.footer_text(), self.color(7))
+            self.put(height - 3, 2, self.message, self.color(pair, True))
+        footer_y = height - 2
+        self.put(footer_y, 1, "\u2500" * (width - 2), self.color(1))
+        self.put(height - 1, 2, self.footer_text(), self.color(7))
         self.screen.refresh()
 
     def footer_text(self) -> str:
         if self.page == 0:
-            return "[s] Start Docker  [x] Stop Docker  [i] Install  [m] Manual guide"
+            install_action = "[i] Install Docker" if self.service_status == "not installed" else "[i] Install status"
+            return f"[s] Start Docker  [x] Stop Docker  {install_action}  [m] Manual guide"
         if self.page == 1:
             return "[x] Stop  [R] Restart  [l] Logs  [d] Delete"
         if self.page == 2:
@@ -275,7 +289,8 @@ class DockerManagerTUI:
     def draw_overview(self) -> None:
         _, width = self.screen.getmaxyx()
         self.put(5, 3, "Docker service", self.color(1, True))
-        status_attr = self.color(2 if self.service_status == "active" else 3, True)
+        status_color = 2 if self.service_status == "active" else 4 if self.service_status == "inactive" else 3
+        status_attr = self.color(status_color, True)
         self.put(6, 5, self.service_status, status_attr)
         self.put(8, 3, "Docker CLI", self.color(1, True))
         docker_path = shutil.which("docker")
@@ -289,8 +304,8 @@ class DockerManagerTUI:
         self.put(17, 3, f"{len(self.projects)} Compose project(s) detected")
         if self.docker_error:
             self.put(19, 3, f"Docker query error: {self.docker_error}", self.color(3), width=width - 6)
-        if not docker_path:
-            self.put(21, 3, "Install Docker with [i], or open the official installation guide with [m].", self.color(4))
+        if self.service_status == "not installed":
+            self.put(21, 3, "Docker service is not installed. Use [i] to install it or [m] for the official guide.", self.color(4))
 
     def visible_containers(self, page: int) -> list[Container]:
         target_state = "running" if page == 1 else "running"
@@ -405,6 +420,12 @@ class DockerManagerTUI:
 
     def handle_overview_key(self, key: int) -> None:
         if key in (ord("s"), ord("x")):
+            if self.service_status == "not installed":
+                self.set_message("Docker service is not installed. Press [i] to install it first.", "warning")
+                return
+            if self.service_status == "service manager unavailable":
+                self.set_message("No supported service manager (systemctl or service) was found.", "error")
+                return
             action = "start" if key == ord("s") else "stop"
             verb = "Start" if action == "start" else "Stop"
             if self.confirm(f"{verb} the Docker service? This may affect all containers."):
@@ -415,7 +436,7 @@ class DockerManagerTUI:
                 else:
                     self.set_message("No supported service manager (systemctl or service) was found.", "error")
                     return
-                self.run_external(["sudo", "-A", *service_command], "Docker service")
+                self.run_external(["sudo", *service_command], "Docker service")
         elif key == ord("i"):
             self.install_docker()
         elif key == ord("m"):
@@ -549,6 +570,20 @@ class DockerManagerTUI:
         self.set_message(f"Collection path set to {path}")
 
     def install_docker(self) -> None:
+        self.refresh_data()
+        if self.service_status not in ("not installed", "service manager unavailable"):
+            if self.service_status == "unknown":
+                self.set_message(
+                    "Could not determine whether the Docker service is installed. Refresh status or use the official guide.",
+                    "warning",
+                )
+            else:
+                self.set_message(
+                    f"Docker service is already installed ({self.service_status}). "
+                    "Use [s] to start it or [x] to stop it.",
+                    "info",
+                )
+            return
         if not self.confirm(
             "Download and run Docker's official convenience script with sudo? "
             "This installs system software and may change host configuration."
@@ -575,7 +610,7 @@ class DockerManagerTUI:
             return
 
         try:
-            self.run_external(["sudo", "-A", "sh", script_path], "Official Docker installer")
+            self.run_external(["sudo", "sh", script_path], "Official Docker installer")
         finally:
             if script_path:
                 try:
@@ -603,7 +638,14 @@ class DockerManagerTUI:
 
     def confirm(self, prompt: str) -> bool:
         height, width = self.screen.getmaxyx()
-        self.put(height - 1, 2, (prompt + " [y/N]")[: width - 4], self.color(4, True))
+        self.screen.erase()
+        self.put(2, 2, "Confirm action", self.color(1, True))
+        self.put(3, 1, "\u2500" * (width - 2), self.color(1))
+        wrapped = textwrap.wrap(prompt, max(1, width - 8), replace_whitespace=False) or [""]
+        start_y = max(4, (height - len(wrapped) - 4) // 2)
+        for offset, line in enumerate(wrapped):
+            self.put(start_y + offset, 3, line, self.color(4, True), width=width - 6)
+        self.put(height - 2, 2, "[y] Confirm    [any other key] Cancel", self.color(7))
         self.screen.refresh()
         key = self.screen.getch()
         return key in (ord("y"), ord("Y"))

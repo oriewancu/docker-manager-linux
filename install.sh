@@ -20,13 +20,13 @@ python_ok() {
 
 dependency_command() {
     if command -v apt-get >/dev/null 2>&1; then
-        printf '%s' "sudo -A apt-get update && sudo -A apt-get install -y python3 python3-curses"
+        printf '%s' "sudo apt-get update && sudo apt-get install -y python3 python3-curses"
     elif command -v dnf >/dev/null 2>&1; then
-        printf '%s' "sudo -A dnf install -y python3"
+        printf '%s' "sudo dnf install -y python3"
     elif command -v pacman >/dev/null 2>&1; then
-        printf '%s' "sudo -A pacman -S --needed python"
+        printf '%s' "sudo pacman -S --needed python"
     elif command -v zypper >/dev/null 2>&1; then
-        printf '%s' "sudo -A zypper install -y python3"
+        printf '%s' "sudo zypper install -y python3"
     else
         return 1
     fi
@@ -44,13 +44,13 @@ if ! python_ok; then
     case "${answer}" in
         y|Y|yes|YES)
             case "${dependency}" in
-                "sudo -A apt-get update && sudo -A apt-get install -y python3 python3-curses")
-                    sudo -A apt-get update
-                    sudo -A apt-get install -y python3 python3-curses
+                "sudo apt-get update && sudo apt-get install -y python3 python3-curses")
+                    sudo apt-get update
+                    sudo apt-get install -y python3 python3-curses
                     ;;
-                "sudo -A dnf install -y python3") sudo -A dnf install -y python3 ;;
-                "sudo -A pacman -S --needed python") sudo -A pacman -S --needed python ;;
-                "sudo -A zypper install -y python3") sudo -A zypper install -y python3 ;;
+                "sudo dnf install -y python3") sudo dnf install -y python3 ;;
+                "sudo pacman -S --needed python") sudo pacman -S --needed python ;;
+                "sudo zypper install -y python3") sudo zypper install -y python3 ;;
             esac
             if ! python_ok; then
                 say "Python or curses is still unavailable. Install it manually and rerun ./install.sh."

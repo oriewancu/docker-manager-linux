@@ -11,11 +11,13 @@ library only; no Python packages need to be installed.
 - Docker Engine and the Docker CLI for container and Compose actions
 - `systemctl` and sudo access to manage the Docker service
 
-Docker is optional when installing the app. The overview includes an installer
-that downloads Docker's official convenience script from `get.docker.com` and
-runs it with sudo only after confirmation. Review the [official Engine
-installation guide](https://docs.docker.com/engine/install/) for distribution-
-specific instructions and production recommendations.
+Docker is optional when installing the app. The overview detects whether the
+Docker service is installed. If it is missing, the installer can download
+Docker's official convenience script from `get.docker.com` and run it with sudo
+after confirmation. If the service is already installed, the app won't run the
+installer again; use the service start/stop actions instead. Review the
+[official Engine installation guide](https://docs.docker.com/engine/install/)
+for distribution-specific instructions and production recommendations.
 
 ## Install
 
@@ -42,10 +44,12 @@ docker-manager-linux
 ```
 
 Use the number keys to switch pages, Up/Down or `j`/`k` to select items, and
-`q` to quit. The Help page lists the actions available on each page. Operations
+``q` to quit. The Help page lists the actions available on each page. Operations
 that change the Docker service, containers, or Compose projects ask for
-confirmation. Service actions use `sudo -A`; container actions use the current
-user's Docker CLI permissions.
+confirmation. Service actions use `sudo` and prompt for a password in the
+terminal when needed; container actions use the current user's Docker CLI
+permissions. When the Docker service is inactive, refresh avoids querying the
+Docker CLI so it does not inadvertently trigger systemd socket activation.
 
 The default Compose collection directory is `~/Projects/docker`. Projects
 containing `compose.yaml`, `compose.yml`, `docker-compose.yaml`, or
