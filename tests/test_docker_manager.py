@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 from pathlib import Path
 
 from docker_manager import (
+    ComposeProject,
     DockerManagerTUI,
     discover_compose_projects,
     format_ports,
@@ -37,7 +38,13 @@ class FakeScreen:
     def refresh(self):
         pass
 
+    def move(self, _y, _x):
+        pass
+
     def getch(self):
+        return self.keys.pop(0)
+
+    def get_wch(self):
         return self.keys.pop(0)
 
 
@@ -333,6 +340,90 @@ class DockerServiceTests(unittest.TestCase):
 
         self.assertIn("Docker service completed.", manager.screen.lines[27])
         self.assertIn("[s] Start Docker", manager.screen.lines[29])
+
+
+class ComposeActionTests(unittest.TestCase):
+    def make_manager(self, confirmed):
+        manager = DockerManagerTUI.__new__(DockerManagerTUI)
+        manager.projects = [
+            ComposeProject(
+                "web",
+                Path("/collections/web"),
+                Path("/collections/web/docker-compose.yml"),
+            )
+        ]
+        manager.selected = {3: 0}
+        manager.confirm = Mock(return_value=confirmed)
+        manager.run_external = Mock()
+        manager.message = ""
+        manager.message_kind = "info"
+        return manager
+
+    def test_compose_down_confirms_and_runs_for_selected_project(self):
+        manager = self.make_manager(confirmed=True)
+
+        manager.handle_project_key(ord("d"))
+
+        manager.confirm.assert_called_once_with(
+            "Run docker compose down for web? "
+            "This stops and removes its containers and networks, but keeps volumes."
+        )
+        manager.run_external.assert_called_once_with(
+            [
+                "docker",
+                "compose",
+                "-f",
+                "/collections/web/docker-compose.yml",
+                "down",
+            ],
+            "Compose down: web",
+            cwd=Path("/collections/web"),
+        )
+
+    def test_compose_down_does_not_run_when_cancelled(self):
+        manager = self.make_manager(confirmed=False)
+
+        manager.handle_project_key(ord("d"))
+
+        manager.confirm.assert_called_once()
+        manager.run_external.assert_not_called()
+
+
+class CollectionPathInputTests(unittest.TestCase):
+    def make_manager(self, keys):
+        manager = DockerManagerTUI.__new__(DockerManagerTUI)
+        manager.screen = FakeScreen(height=12, width=80, key=keys)
+        manager.colors = False
+        manager.collection_path = Path("/old/path")
+        manager.refresh_data = Mock()
+        manager.message = ""
+        manager.message_kind = "info"
+        return manager
+
+    @patch("docker_manager.save_collection_path")
+    def test_escape_cancels_without_saving_or_refreshing(self, save):
+        manager = self.make_manager(["\x1b"])
+
+        with patch("docker_manager.curses.curs_set"):
+            manager.change_collection_path()
+
+        save.assert_not_called()
+        manager.refresh_data.assert_not_called()
+        self.assertEqual(manager.collection_path, Path("/old/path"))
+        self.assertEqual(manager.message, "Collection path change cancelled.")
+        self.assertIn("Path: ", manager.screen.lines[11])
+        self.assertNotIn("[p] Change collection path", manager.screen.lines[11])
+
+    @patch("docker_manager.save_collection_path")
+    def test_enter_saves_typed_path_and_backspace_edits_it(self, save):
+        manager = self.make_manager(list("/tmp/old") + ["\x7f"] + list("dnew") + ["\n"])
+
+        with patch("docker_manager.curses.curs_set"):
+            manager.change_collection_path()
+
+        save.assert_called_once_with(Path("/tmp/oldnew"))
+        manager.refresh_data.assert_called_once_with()
+        self.assertEqual(manager.collection_path, Path("/tmp/oldnew"))
 
 
 if __name__ == "__main__":

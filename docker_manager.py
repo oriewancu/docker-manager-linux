@@ -339,7 +339,7 @@ class DockerManagerTUI:
             0: ("[s]", ord("s"), "[x]", ord("x"), "[i]", ord("i"), "[m]", ord("m")),
             1: ("[x]", ord("x"), "[R]", ord("R"), "[l]", ord("l"), "[i]", ord("i"), "[d]", ord("d")),
             2: ("[s]", ord("s"), "[i]", ord("i"), "[d]", ord("d")),
-            3: ("[u]", ord("u"), "[p]", ord("p")),
+            3: ("[u]", ord("u"), "[d]", ord("d"), "[p]", ord("p")),
         }
         for action_index in range(0, len(footer_actions.get(self.page, ())), 2):
             label = str(footer_actions[self.page][action_index])
@@ -359,7 +359,7 @@ class DockerManagerTUI:
         if self.page == 2:
             return "[s] Start  [i] Detail Information  [d] Delete"
         if self.page == 3:
-            return "[u] Compose up  [p] Change collection path"
+            return "[u] Compose up  [d] Compose down  [p] Path"
         return "[1-5] Navigate  [j/k or arrows] Move  [q] Quit"
 
     def draw_overview(self) -> None:
@@ -477,7 +477,8 @@ class DockerManagerTUI:
             "Stopped: s start, i details, d remove (removal keeps volumes)",
             "",
             "Collections: detected in ~/Projects/docker and direct subfolders.",
-            "Select a project and press u to run `docker compose up -d`.",
+            "Select a project: u runs `docker compose up -d`; d runs `docker compose down`.",
+            "Compose down removes containers and networks, but keeps volumes by default.",
             "Press p to change the collection directory.",
             "",
             "Docker service: s start, x stop (sudo may request your password).",
@@ -699,34 +700,73 @@ class DockerManagerTUI:
     def handle_project_key(self, key: int) -> None:
         if key == ord("p"):
             self.change_collection_path()
-        elif key == ord("u"):
+        elif key in (ord("u"), ord("d")):
             if not self.projects:
                 self.set_message("No Compose project is available.", "warning")
                 return
             project = self.projects[min(self.selected[3], len(self.projects) - 1)]
-            if self.confirm(f"Run docker compose up -d for {project.name}?"):
+            compose_command = ["docker", "compose", "-f", str(project.compose_file)]
+            if key == ord("u"):
+                action = "up"
+                args = [*compose_command, "up", "-d"]
+                prompt = f"Run docker compose up -d for {project.name}?"
+            else:
+                action = "down"
+                args = [*compose_command, "down"]
+                prompt = (
+                    f"Run docker compose down for {project.name}? "
+                    "This stops and removes its containers and networks, but keeps volumes."
+                )
+            if self.confirm(prompt):
                 self.run_external(
-                    ["docker", "compose", "-f", str(project.compose_file), "up", "-d"],
-                    f"Compose up: {project.name}",
+                    args,
+                    f"Compose {action}: {project.name}",
                     cwd=project.directory,
                 )
 
     def change_collection_path(self) -> None:
         height, width = self.screen.getmaxyx()
-        self.put(height - 1, 2, "Collection path: ", self.color(4, True))
-        curses.echo()
+        prompt = "Enter path; Enter saves, Esc cancels."
+        self.put(height - 3, 0, " " * (width - 1))
+        self.put(height - 3, 2, prompt, self.color(4, True), width=width - 4)
+        input_y = height - 1
+        input_x = 8
+        input_width = max(0, width - input_x - 1)
+        raw_path: list[str] = []
         curses.curs_set(1)
+        self.screen.move(input_y, input_x)
         self.screen.refresh()
         try:
-            raw_path = self.screen.getstr(height - 1, min(19, width - 2), max(1, width - 21)).decode(
-                "utf-8", errors="replace"
-            )
+            while True:
+                self.put(input_y, 0, " " * (width - 1))
+                self.put(input_y, 2, "Path: ")
+                value = "".join(raw_path)
+                if len(value) > input_width:
+                    visible = "\u2026" + value[-max(0, input_width - 1) :]
+                else:
+                    visible = value
+                self.put(input_y, input_x, visible, width=input_width)
+                self.screen.move(input_y, input_x + len(visible))
+                self.screen.refresh()
+
+                key = self.screen.get_wch()
+                if key in ("\n", "\r", curses.KEY_ENTER, 10, 13):
+                    break
+                if key == "\x1b":
+                    self.set_message("Collection path change cancelled.")
+                    return
+                if key in ("\b", "\x7f", curses.KEY_BACKSPACE, 8):
+                    if raw_path:
+                        raw_path.pop()
+                elif isinstance(key, str) and key.isprintable():
+                    raw_path.append(key)
         finally:
-            curses.noecho()
             curses.curs_set(0)
-        if not raw_path.strip():
+        path_text = "".join(raw_path).strip()
+        if not path_text:
+            self.set_message("Collection path change cancelled.")
             return
-        path = Path(raw_path.strip()).expanduser()
+        path = Path(path_text).expanduser()
         try:
             save_collection_path(path)
         except RuntimeError as error:

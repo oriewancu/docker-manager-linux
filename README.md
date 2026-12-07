@@ -59,12 +59,14 @@ The default Compose collection directory is `~/Projects/docker`. Projects
 containing `compose.yaml`, `compose.yml`, `docker-compose.yaml`, or
 `docker-compose.yml` are detected in that directory and its immediate
 subdirectories. Select a project and press `u` to run `docker compose up -d`.
-Press `p` to choose another collection directory; the choice is stored in
+Press `d` to run `docker compose down`, which stops and removes the project's
+containers and networks while keeping volumes by default. Press `p` to choose
+another collection directory; the choice is stored in
 `${XDG_CONFIG_HOME:-~/.config}/docker-manager-linux/config.json`.
 
 Removing a running container stops it first. Container removal does not pass
-Docker's `--volumes` option. Compose projects are started with `up -d`; the app
-does not delete Compose resources or volumes.
+Docker's `--volumes` option. Compose down runs without `--volumes`, so named
+volumes are retained; this app never requests volume removal.
 
 ## Uninstall
 
