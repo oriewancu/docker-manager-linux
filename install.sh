@@ -7,6 +7,7 @@ DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 BIN_HOME="${HOME}/.local/bin"
 APP_DIR="${DATA_HOME}/docker-manager-linux"
 LAUNCHER="${BIN_HOME}/docker-manager-linux"
+DESKTOP_ENTRY="${DATA_HOME}/applications/docker-manager-linux.desktop"
 
 say() {
     printf '%s\n' "$*"
@@ -75,8 +76,22 @@ exec python3 "${APP_DIR}/docker_manager.py" "\$@"
 EOF
 chmod 0755 "${LAUNCHER}"
 
+mkdir -p -- "$(dirname -- "${DESKTOP_ENTRY}")"
+DESKTOP_EXEC="$(python3 -c 'import sys; print(sys.argv[1].replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$").replace("`", "\\`").replace("%", "%%"))' "${LAUNCHER}")"
+cat >"${DESKTOP_ENTRY}" <<EOF
+[Desktop Entry]
+Type=Application
+Name=${APP_NAME}
+Comment=Manage Docker from a keyboard-driven terminal interface
+Exec="${DESKTOP_EXEC}"
+Terminal=true
+Categories=Utility;
+EOF
+chmod 0644 "${DESKTOP_ENTRY}"
+
 say "Installed ${APP_NAME}."
 say "Run: ${LAUNCHER}"
+say "Application shortcut: ${DESKTOP_ENTRY}"
 case ":${PATH}:" in
     *":${BIN_HOME}:"*) ;;
     *) say "Add ${BIN_HOME} to PATH to run 'docker-manager-linux' from any terminal." ;;

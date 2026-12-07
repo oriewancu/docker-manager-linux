@@ -29,7 +29,8 @@ The installer checks Python and `curses` first. If they are missing, it offers
 to install the required packages using a detected package manager, or prints
 instructions for manual installation. It installs the app under
 `~/.local/share/docker-manager-linux` and creates the launcher
-`~/.local/bin/docker-manager-linux`.
+`~/.local/bin/docker-manager-linux`. It also adds a terminal-based application
+shortcut to `${XDG_DATA_HOME:-~/.local/share}/applications`.
 
 If `~/.local/bin` is not on `PATH`, run the launcher by its full path or add
 that directory to your shell's `PATH`.

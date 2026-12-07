@@ -7,6 +7,7 @@ CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
 APP_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 EXPECTED_APP_DIR="${DATA_HOME}/docker-manager-linux"
 LAUNCHER="${HOME}/.local/bin/docker-manager-linux"
+DESKTOP_ENTRY="${DATA_HOME}/applications/docker-manager-linux.desktop"
 CONFIG_DIR="${CONFIG_HOME}/docker-manager-linux"
 CACHE_DIR="${CACHE_HOME}/docker-manager-linux"
 
@@ -35,6 +36,7 @@ if [[ "${confirmation}" != "REMOVE" ]]; then
 fi
 
 rm -f -- "${LAUNCHER}"
+rm -f -- "${DESKTOP_ENTRY}"
 rm -rf -- "${APP_DIR}"
 if [[ "${choice}" == 2 ]]; then
     rm -rf -- "${CONFIG_DIR}" "${CACHE_DIR}"
