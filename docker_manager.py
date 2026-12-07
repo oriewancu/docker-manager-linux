@@ -32,6 +32,7 @@ class Container:
     container_id: str
     name: str
     image: str
+    ports: str
     state: str
     status: str
 
@@ -105,6 +106,7 @@ def parse_containers(output: str) -> list[Container]:
                 container_id=str(item.get("ID", "")),
                 name=str(item.get("Names", "")),
                 image=str(item.get("Image", "")),
+                ports=str(item.get("Ports", "")),
                 state=str(item.get("State", "unknown")).lower(),
                 status=str(item.get("Status", "")),
             )
@@ -299,8 +301,8 @@ class DockerManagerTUI:
         self.put(height - 1, footer_x, footer, self.color(7))
         footer_actions = {
             0: ("[s]", ord("s"), "[x]", ord("x"), "[i]", ord("i"), "[m]", ord("m")),
-            1: ("[x]", ord("x"), "[R]", ord("R"), "[l]", ord("l"), "[d]", ord("d")),
-            2: ("[s]", ord("s"), "[d]", ord("d")),
+            1: ("[x]", ord("x"), "[R]", ord("R"), "[l]", ord("l"), "[i]", ord("i"), "[d]", ord("d")),
+            2: ("[s]", ord("s"), "[i]", ord("i"), "[d]", ord("d")),
             3: ("[u]", ord("u"), "[p]", ord("p")),
         }
         for action_index in range(0, len(footer_actions.get(self.page, ())), 2):
@@ -317,9 +319,9 @@ class DockerManagerTUI:
             install_action = "[i] Install Docker" if self.service_status == "not installed" else "[i] Install status"
             return f"[s] Start Docker  [x] Stop Docker  {install_action}  [m] Manual guide"
         if self.page == 1:
-            return "[x] Stop  [R] Restart  [l] Logs  [d] Delete"
+            return "[x] Stop  [R] Restart  [l] Logs  [i] Detail Information  [d] Delete"
         if self.page == 2:
-            return "[s] Start  [d] Delete"
+            return "[s] Start  [i] Detail Information  [d] Delete"
         if self.page == 3:
             return "[u] Compose up  [p] Change collection path"
         return "[1-5] Navigate  [j/k or arrows] Move  [q] Quit"
@@ -355,9 +357,27 @@ class DockerManagerTUI:
         height, width = self.screen.getmaxyx()
         containers = self.visible_containers(page)
         title = "Running containers" if page == 1 else "Stopped containers"
+        available_width = max(0, width - 10)
+        column_widths = [8, 8, 5, 7, 5]
+        extra_width = max(0, available_width - sum(column_widths) - 4)
+        preferred_widths = [22, 24, 26, 19, 12]
+        while extra_width:
+            grew = False
+            for index, preferred_width in enumerate(preferred_widths):
+                if column_widths[index] < preferred_width and extra_width:
+                    column_widths[index] += 1
+                    extra_width -= 1
+                    grew = True
+            if not grew:
+                break
+        name_width, image_width, ports_width, status_width, id_width = column_widths
         self.put(5, 3, title, self.color(1, True))
-        self.put(6, 3, f"{'NAME':<22} {'IMAGE':<25} {'STATUS':<20} {'ID':<12}", self.color(7, True))
-        self.put(7, 3, "\u2500" * min(width - 6, 90), self.color(1))
+        headers = (
+            f"{'NAME':<{name_width}} {'IMAGE':<{image_width}} "
+            f"{'PORTS':<{ports_width}} {'STATUS':<{status_width}} {'ID':<{id_width}}"
+        )
+        self.put(6, 3, headers, self.color(7, True), width=width - 6)
+        self.put(7, 3, "\u2500" * min(width - 6, len(headers)), self.color(1))
         if self.docker_error:
             self.put(9, 3, f"Docker is unavailable: {self.docker_error}", self.color(3), width=width - 6)
             self.put(10, 3, "Start the Docker service from Overview, then press r to refresh.", self.color(4))
@@ -373,7 +393,13 @@ class DockerManagerTUI:
         for row, container in enumerate(containers[start : start + visible_rows]):
             y = 8 + row
             attr = self.color(5, True) if start + row == selected else self.color(7)
-            line = f"{container.name[:21]:<22} {container.image[:24]:<25} {container.status[:19]:<20} {container.container_id[:12]}"
+            line = (
+                f"{container.name[:name_width]:<{name_width}} "
+                f"{container.image[:image_width]:<{image_width}} "
+                f"{container.ports[:ports_width]:<{ports_width}} "
+                f"{container.status[:status_width]:<{status_width}} "
+                f"{container.container_id[:id_width]}"
+            )
             self.put(y, 3, line, attr, width=width - 6)
             self.click_regions.append((y, 3, width - 3, "row", start + row))
         self.put(height - 4, 3, f"{selected + 1}/{len(containers)} containers", self.color(6))
@@ -411,8 +437,8 @@ class DockerManagerTUI:
             "  Mouse      Click a row to select; click tabs or action buttons",
             "  j/k move  |  r refresh  |  q quit",
             "",
-            "Running: x stop, R restart, l logs, d stop and remove",
-            "Stopped: s start, d remove (removal keeps volumes)",
+            "Running: x stop, R restart, l logs, i details, d stop and remove",
+            "Stopped: s start, i details, d remove (removal keeps volumes)",
             "",
             "Collections: detected in ~/Projects/docker and direct subfolders.",
             "Select a project and press u to run `docker compose up -d`.",
@@ -545,18 +571,22 @@ class DockerManagerTUI:
             self.set_message("Docker is unavailable; resolve the displayed error first.", "error")
             return
 
-        if self.page == 1 and key in (ord("x"), ord("R"), ord("l"), ord("d")):
+        if self.page == 1 and key in (ord("x"), ord("R"), ord("l"), ord("i"), ord("d")):
             if key == ord("x"):
                 self.container_command(["stop", container.container_id], f"Stop {container.name}?")
             elif key == ord("R"):
                 self.container_command(["restart", container.container_id], f"Restart {container.name}?")
             elif key == ord("l"):
                 self.view_logs(container)
+            elif key == ord("i"):
+                self.view_container_details(container)
             else:
                 self.remove_container(container)
-        elif self.page == 2 and key in (ord("s"), ord("d")):
+        elif self.page == 2 and key in (ord("s"), ord("i"), ord("d")):
             if key == ord("s"):
                 self.container_command(["start", container.container_id], f"Start {container.name}?")
+            elif key == ord("i"):
+                self.view_container_details(container)
             else:
                 self.remove_container(container)
 
@@ -605,6 +635,22 @@ class DockerManagerTUI:
             return
         output = result.stdout + result.stderr
         self.show_text(f"Logs: {container.name} (last 200 lines)", output.splitlines() or ["No logs available."])
+
+    def view_container_details(self, container: Container) -> None:
+        try:
+            result = run_command(["docker", "inspect", container.container_id], timeout=60)
+        except RuntimeError as error:
+            self.set_message(str(error), "error")
+            return
+        if result.returncode:
+            self.set_message((result.stderr or result.stdout).strip() or "Could not inspect container.", "error")
+            return
+        try:
+            details = json.dumps(json.loads(result.stdout), indent=2).splitlines()
+        except json.JSONDecodeError as error:
+            self.set_message(f"Could not parse container details: {error}", "error")
+            return
+        self.show_text(f"Details: {container.name}", details)
 
     def handle_project_key(self, key: int) -> None:
         if key == ord("p"):

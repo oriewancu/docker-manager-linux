@@ -47,7 +47,8 @@ Use the number keys or mouse to switch pages, Up/Down or `j`/`k` to select items
 or click a container or Compose row to select it. Tabs and footer action
 buttons can also be clicked. Mouse support requires a terminal that reports
 mouse clicks. Press `q` to quit. The Help page lists the actions available on
-each page. Operations that change the Docker service, containers, or Compose
+each page. Running and stopped container lists show their ports; press `i` for
+full container details. Operations that change the Docker service, containers, or Compose
 projects ask for confirmation. Service actions use `sudo` and prompt for a
 password in the terminal when needed; container actions use the current user's
 Docker CLI permissions. When the Docker service is inactive, refresh avoids

@@ -63,6 +63,7 @@ class ContainerParsingTests(unittest.TestCase):
             "ID": "abc123",
             "Names": "web",
             "Image": "nginx:latest",
+            "Ports": "0.0.0.0:8080->80/tcp",
             "State": "running",
             "Status": "Up 2 minutes",
         }
@@ -71,6 +72,85 @@ class ContainerParsingTests(unittest.TestCase):
         self.assertEqual(len(containers), 1)
         self.assertEqual(containers[0].container_id, "abc123")
         self.assertEqual(containers[0].state, "running")
+        self.assertEqual(containers[0].ports, "0.0.0.0:8080->80/tcp")
+
+    def test_running_and_stopped_lists_show_ports_column(self):
+        containers = parse_containers(
+            "\n".join(
+                json.dumps(record)
+                for record in (
+                    {
+                        "ID": "run123",
+                        "Names": "web",
+                        "Image": "nginx",
+                        "Ports": "0.0.0.0:8080->80/tcp",
+                        "State": "running",
+                        "Status": "Up",
+                    },
+                    {
+                        "ID": "stop123",
+                        "Names": "db",
+                        "Image": "postgres",
+                        "Ports": "5432/tcp",
+                        "State": "exited",
+                        "Status": "Exited",
+                    },
+                )
+            )
+        )
+        manager = DockerManagerTUI.__new__(DockerManagerTUI)
+        manager.screen = FakeScreen(height=20, width=120)
+        manager.colors = False
+        manager.containers = containers
+        manager.selected = {1: 0, 2: 0}
+        manager.docker_error = None
+        manager.click_regions = []
+
+        for page, port in ((1, "0.0.0.0:8080->80/tcp"), (2, "5432/tcp")):
+            manager.screen.erase()
+            manager.draw_containers(page)
+            self.assertIn("PORTS", manager.screen.lines[6])
+            self.assertEqual(len(manager.screen.lines[7]), len(manager.screen.lines[6]))
+            self.assertIn(port, manager.screen.lines[8])
+
+    def test_detail_action_is_available_on_running_and_stopped_pages(self):
+        manager = DockerManagerTUI.__new__(DockerManagerTUI)
+        manager.selected = {1: 0, 2: 0}
+        manager.containers = parse_containers(
+            "\n".join(
+                json.dumps(record)
+                for record in (
+                    {"ID": "run123", "Names": "web", "State": "running"},
+                    {"ID": "stop123", "Names": "db", "State": "exited"},
+                )
+            )
+        )
+        manager.docker_error = None
+        manager.view_container_details = Mock()
+
+        for page in (1, 2):
+            manager.page = page
+            manager.handle_container_key(ord("i"))
+
+        self.assertEqual(manager.view_container_details.call_count, 2)
+
+    @patch("docker_manager.run_command")
+    def test_detail_view_pretty_prints_docker_inspect_output(self, run):
+        manager = DockerManagerTUI.__new__(DockerManagerTUI)
+        manager.show_text = Mock()
+        container = parse_containers(
+            json.dumps({"ID": "abc123", "Names": "web", "State": "running"})
+        )[0]
+        run.return_value = subprocess.CompletedProcess(
+            ["docker", "inspect"], 0, stdout='[{"Id":"abc123"}]', stderr=""
+        )
+
+        manager.view_container_details(container)
+
+        run.assert_called_once_with(["docker", "inspect", "abc123"], timeout=60)
+        manager.show_text.assert_called_once_with(
+            "Details: web", ['[', '  {', '    "Id": "abc123"', "  }", "]"]
+        )
 
     def test_command_timeout_is_reported(self):
         with self.assertRaisesRegex(RuntimeError, "timed out"):
