@@ -148,6 +148,8 @@ class DockerManagerTUI:
         self.message = ""
         self.message_kind = "info"
         self.colors = bool(curses.has_colors())
+        self.click_regions: list[tuple[int, int, int, str, object]] = []
+        self.quit_requested = False
         self.refresh_data()
 
     def initialize_colors(self) -> None:
@@ -230,6 +232,15 @@ class DockerManagerTUI:
     def run(self) -> None:
         self.initialize_colors()
         self.screen.keypad(True)
+        mouse_events, _old_mouse_events = curses.mousemask(curses.ALL_MOUSE_EVENTS)
+        button1_events = (
+            getattr(curses, "BUTTON1_CLICKED", 0)
+            | getattr(curses, "BUTTON1_DOUBLE_CLICKED", 0)
+            | getattr(curses, "BUTTON1_PRESSED", 0)
+            | getattr(curses, "BUTTON1_RELEASED", 0)
+        )
+        if not mouse_events & button1_events:
+            self.set_message("This terminal does not report mouse clicks; use the keyboard.", "warning")
         curses.curs_set(0)
         while True:
             self.draw()
@@ -237,9 +248,12 @@ class DockerManagerTUI:
             if key in (ord("q"), ord("Q")):
                 return
             self.handle_key(key)
+            if self.quit_requested:
+                return
 
     def draw(self) -> None:
         self.screen.erase()
+        self.click_regions = []
         height, width = self.screen.getmaxyx()
         if height < 12 or width < 50:
             self.put(0, 0, f"{APP_NAME} needs a terminal at least 50x12.")
@@ -248,13 +262,22 @@ class DockerManagerTUI:
             return
 
         self.put(0, 2, " DOCKER MANAGER LINUX ", self.color(1, True))
-        self.put(0, max(2, width - 25), " [q] Quit  [r] Refresh ", self.color(7))
+        header_x = max(2, width - 25)
+        self.put(0, header_x, " [q] Quit  [r] Refresh ", self.color(7))
+        self.click_regions.append((0, header_x + 1, header_x + 8, "key", ord("q")))
+        refresh_x = header_x + 11
+        self.click_regions.append((0, refresh_x, header_x + 24, "key", ord("r")))
         self.put(1, 1, "\u2500" * (width - 2), self.color(1))
         labels = "   ".join(
             f"[{index + 1}] {name}" if index != self.page else f"\u25b6 {index + 1} {name}"
             for index, name in enumerate(self.PAGES)
         )
         self.put(2, 2, labels, self.color(5, True))
+        tab_x = 2
+        for index, name in enumerate(self.PAGES):
+            label = f"[{index + 1}] {name}" if index != self.page else f"\u25b6 {index + 1} {name}"
+            self.click_regions.append((2, tab_x, tab_x + len(label), "page", index))
+            tab_x += len(label) + 3
         self.put(3, 1, "\u2500" * (width - 2), self.color(1))
 
         if self.page == 0:
@@ -271,7 +294,22 @@ class DockerManagerTUI:
             self.put(height - 3, 2, self.message, self.color(pair, True))
         footer_y = height - 2
         self.put(footer_y, 1, "\u2500" * (width - 2), self.color(1))
-        self.put(height - 1, 2, self.footer_text(), self.color(7))
+        footer = self.footer_text()
+        footer_x = 2
+        self.put(height - 1, footer_x, footer, self.color(7))
+        footer_actions = {
+            0: ("[s]", ord("s"), "[x]", ord("x"), "[i]", ord("i"), "[m]", ord("m")),
+            1: ("[x]", ord("x"), "[R]", ord("R"), "[l]", ord("l"), "[d]", ord("d")),
+            2: ("[s]", ord("s"), "[d]", ord("d")),
+            3: ("[u]", ord("u"), "[p]", ord("p")),
+        }
+        for action_index in range(0, len(footer_actions.get(self.page, ())), 2):
+            label = str(footer_actions[self.page][action_index])
+            key = int(footer_actions[self.page][action_index + 1])
+            label_x = footer.find(label)
+            if label_x >= 0:
+                label_x += footer_x
+                self.click_regions.append((height - 1, label_x, label_x + len(label), "key", key))
         self.screen.refresh()
 
     def footer_text(self) -> str:
@@ -337,6 +375,7 @@ class DockerManagerTUI:
             attr = self.color(5, True) if start + row == selected else self.color(7)
             line = f"{container.name[:21]:<22} {container.image[:24]:<25} {container.status[:19]:<20} {container.container_id[:12]}"
             self.put(y, 3, line, attr, width=width - 6)
+            self.click_regions.append((y, 3, width - 3, "row", start + row))
         self.put(height - 4, 3, f"{selected + 1}/{len(containers)} containers", self.color(6))
 
     def draw_projects(self) -> None:
@@ -361,6 +400,7 @@ class DockerManagerTUI:
             attr = self.color(5, True) if start + row == selected else self.color(7)
             line = f"{project.name[:23]:<24} {project.compose_file.name:<40} {project.directory}"
             self.put(y, 3, line, attr, width=width - 6)
+            self.click_regions.append((y, 3, width - 3, "row", start + row))
         self.put(height - 4, 3, f"{selected + 1}/{len(self.projects)} projects", self.color(6))
 
     def draw_help(self) -> None:
@@ -368,6 +408,7 @@ class DockerManagerTUI:
             "Navigation",
             "  1-5        Switch pages",
             "  Up/Down    Select a container or Compose project",
+            "  Mouse      Click a row to select; click tabs or action buttons",
             "  j/k move  |  r refresh  |  q quit",
             "",
             "Running: x stop, R restart, l logs, d stop and remove",
@@ -386,6 +427,9 @@ class DockerManagerTUI:
             self.put(5 + offset, 3, line, attr)
 
     def handle_key(self, key: int) -> None:
+        if key == curses.KEY_MOUSE:
+            self.handle_mouse()
+            return
         if key in (ord("1"), ord("2"), ord("3"), ord("4"), ord("5")):
             self.page = key - ord("1")
             self.message = ""
@@ -406,6 +450,39 @@ class DockerManagerTUI:
             self.handle_container_key(key)
         elif self.page == 3:
             self.handle_project_key(key)
+
+    def handle_mouse(self) -> None:
+        try:
+            _device_id, x, y, _z, bstate = curses.getmouse()
+        except curses.error:
+            return
+        click_mask = (
+            getattr(curses, "BUTTON1_CLICKED", 0)
+            | getattr(curses, "BUTTON1_DOUBLE_CLICKED", 0)
+            | getattr(curses, "BUTTON1_PRESSED", 0)
+            | getattr(curses, "BUTTON1_RELEASED", 0)
+        )
+        if not click_mask or not (bstate & click_mask):
+            return
+        self.handle_mouse_position(y, x)
+
+    def handle_mouse_position(self, y: int, x: int) -> None:
+        for region_y, x_start, x_end, kind, payload in reversed(getattr(self, "click_regions", [])):
+            if region_y != y or not (x_start <= x < x_end):
+                continue
+            if kind == "page":
+                self.page = int(payload)
+                self.message = ""
+            elif kind == "row":
+                self.selected[self.page] = int(payload)
+                self.message = ""
+            elif kind == "key":
+                key = int(payload)
+                if key == ord("q"):
+                    self.quit_requested = True
+                    return
+                self.handle_key(key)
+            return
 
     def move_selection(self, amount: int) -> None:
         if self.page in (1, 2):
@@ -648,6 +725,12 @@ class DockerManagerTUI:
         self.put(height - 2, 2, "[y] Confirm    [any other key] Cancel", self.color(7))
         self.screen.refresh()
         key = self.screen.getch()
+        while key == curses.KEY_MOUSE:
+            try:
+                curses.getmouse()
+            except curses.error:
+                pass
+            key = self.screen.getch()
         return key in (ord("y"), ord("Y"))
 
     def show_text(self, title: str, lines: list[str]) -> None:

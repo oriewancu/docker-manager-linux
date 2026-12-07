@@ -1,3 +1,4 @@
+import curses
 import json
 import subprocess
 import sys
@@ -13,7 +14,7 @@ class FakeScreen:
     def __init__(self, height=12, width=50, key=ord("y")):
         self.height = height
         self.width = width
-        self.key = key
+        self.keys = list(key) if isinstance(key, (list, tuple)) else [key]
         self.lines = {}
 
     def getmaxyx(self):
@@ -30,7 +31,7 @@ class FakeScreen:
         pass
 
     def getch(self):
-        return self.key
+        return self.keys.pop(0)
 
 
 class ComposeDiscoveryTests(unittest.TestCase):
@@ -141,6 +142,54 @@ class DockerServiceTests(unittest.TestCase):
         )
         visible_text = " ".join(" ".join(screen.lines.values()).split())
         self.assertIn("may change host configuration.", visible_text)
+
+    def test_confirmation_ignores_mouse_event_from_action_click(self):
+        screen = FakeScreen(key=[curses.KEY_MOUSE, ord("y")])
+        manager = DockerManagerTUI.__new__(DockerManagerTUI)
+        manager.screen = screen
+        manager.colors = False
+
+        with patch("docker_manager.curses.getmouse", return_value=(0, 3, 10, 0, curses.BUTTON1_RELEASED)):
+            self.assertTrue(manager.confirm("Run action?"))
+
+    def test_mouse_click_selects_container_row(self):
+        manager = DockerManagerTUI.__new__(DockerManagerTUI)
+        manager.page = 1
+        manager.selected = {1: 0, 2: 0, 3: 0}
+        manager.click_regions = [(8, 3, 47, "row", 2)]
+
+        with patch("docker_manager.curses.getmouse", return_value=(0, 10, 8, 0, curses.BUTTON1_CLICKED)):
+            manager.handle_mouse()
+
+        self.assertEqual(manager.selected[1], 2)
+
+    def test_mouse_click_changes_page_and_runs_button_action(self):
+        manager = DockerManagerTUI.__new__(DockerManagerTUI)
+        manager.page = 0
+        manager.selected = {1: 0, 2: 0, 3: 0}
+        manager.message = ""
+        manager.click_regions = [
+            (2, 2, 18, "page", 1),
+            (29, 2, 6, "key", ord("r")),
+        ]
+        manager.handle_key = Mock()
+
+        manager.handle_mouse_position(2, 5)
+        self.assertEqual(manager.page, 1)
+
+        manager.handle_mouse_position(29, 3)
+        manager.handle_key.assert_called_once_with(ord("r"))
+
+    def test_mouse_button_click_dispatches_matching_keyboard_action(self):
+        manager = DockerManagerTUI.__new__(DockerManagerTUI)
+        manager.screen = FakeScreen()
+        manager.click_regions = [(29, 2, 5, "key", ord("x"))]
+        manager.handle_key = Mock()
+
+        with patch("docker_manager.curses.getmouse", return_value=(0, 3, 29, 0, curses.BUTTON1_CLICKED)):
+            manager.handle_mouse()
+
+        manager.handle_key.assert_called_once_with(ord("x"))
 
     @patch("docker_manager.shutil.which", return_value="/usr/bin/docker")
     def test_status_message_does_not_replace_footer_hints(self, _which):

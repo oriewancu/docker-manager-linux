@@ -43,13 +43,16 @@ that directory to your shell's `PATH`.
 docker-manager-linux
 ```
 
-Use the number keys to switch pages, Up/Down or `j`/`k` to select items, and
-``q` to quit. The Help page lists the actions available on each page. Operations
-that change the Docker service, containers, or Compose projects ask for
-confirmation. Service actions use `sudo` and prompt for a password in the
-terminal when needed; container actions use the current user's Docker CLI
-permissions. When the Docker service is inactive, refresh avoids querying the
-Docker CLI so it does not inadvertently trigger systemd socket activation.
+Use the number keys or mouse to switch pages, Up/Down or `j`/`k` to select items,
+or click a container or Compose row to select it. Tabs and footer action
+buttons can also be clicked. Mouse support requires a terminal that reports
+mouse clicks. Press `q` to quit. The Help page lists the actions available on
+each page. Operations that change the Docker service, containers, or Compose
+projects ask for confirmation. Service actions use `sudo` and prompt for a
+password in the terminal when needed; container actions use the current user's
+Docker CLI permissions. When the Docker service is inactive, refresh avoids
+querying the Docker CLI so it does not inadvertently trigger systemd socket
+activation.
 
 The default Compose collection directory is `~/Projects/docker`. Projects
 containing `compose.yaml`, `compose.yml`, `docker-compose.yaml`, or
