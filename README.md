@@ -64,6 +64,12 @@ containers and networks while keeping volumes by default. Press `p` to choose
 another collection directory; the choice is stored in
 `${XDG_CONFIG_HOME:-~/.config}/docker-manager-linux/config.json`.
 
+Docker Auto Start is enabled by default on standard Docker Engine installations.
+The Overview page shows whether the Docker service is configured to start at
+boot. Press `a` to toggle this setting; the app asks for confirmation and uses
+`systemctl enable` or `systemctl disable` with sudo. Disabling Auto Start does
+not stop Docker if it is already running. Auto Start requires systemd.
+
 Removing a running container stops it first. Container removal does not pass
 Docker's `--volumes` option. Compose down runs without `--volumes`, so named
 volumes are retained; this app never requests volume removal.

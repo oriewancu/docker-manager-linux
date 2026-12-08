@@ -218,6 +218,48 @@ class DockerServiceTests(unittest.TestCase):
 
         self.assertEqual(DockerManagerTUI.get_service_status(), "not installed")
 
+    @patch("docker_manager.run_command")
+    @patch("docker_manager.shutil.which", return_value="/usr/bin/systemctl")
+    def test_reads_enabled_auto_start_state(self, _which, run):
+        run.return_value = subprocess.CompletedProcess(
+            ["systemctl"], 0, stdout="enabled\n", stderr=""
+        )
+
+        self.assertEqual(DockerManagerTUI.get_auto_start_status(), "enabled")
+        run.assert_called_once_with(["systemctl", "is-enabled", "docker"])
+
+    @patch("docker_manager.run_command")
+    @patch("docker_manager.shutil.which", return_value="/usr/bin/systemctl")
+    def test_reads_disabled_auto_start_state(self, _which, run):
+        run.return_value = subprocess.CompletedProcess(
+            ["systemctl"], 1, stdout="disabled\n", stderr=""
+        )
+
+        self.assertEqual(DockerManagerTUI.get_auto_start_status(), "disabled")
+
+    def test_auto_start_action_enables_or_disables_docker_at_boot(self):
+        manager = DockerManagerTUI.__new__(DockerManagerTUI)
+        manager.confirm = Mock(return_value=True)
+        manager.run_external = Mock()
+
+        for status, action in (("disabled", "enable"), ("enabled", "disable")):
+            manager.auto_start_status = status
+            manager.handle_overview_key(ord("a"))
+            manager.run_external.assert_called_with(
+                ["sudo", "systemctl", action, "docker"],
+                "Docker Auto Start",
+            )
+
+    def test_auto_start_action_does_not_run_when_confirmation_is_cancelled(self):
+        manager = DockerManagerTUI.__new__(DockerManagerTUI)
+        manager.auto_start_status = "enabled"
+        manager.confirm = Mock(return_value=False)
+        manager.run_external = Mock()
+
+        manager.handle_overview_key(ord("a"))
+
+        manager.run_external.assert_not_called()
+
     def test_install_action_does_not_rerun_script_for_existing_service(self):
         manager = DockerManagerTUI.__new__(DockerManagerTUI)
         manager.service_status = "active"
@@ -248,8 +290,9 @@ class DockerServiceTests(unittest.TestCase):
     @patch("docker_manager.run_command")
     @patch("docker_manager.shutil.which", return_value="/usr/bin/docker")
     @patch.object(DockerManagerTUI, "get_service_status", return_value="inactive")
+    @patch.object(DockerManagerTUI, "get_auto_start_status", return_value="disabled")
     def test_refresh_does_not_query_docker_when_service_is_inactive(
-        self, _service_status, _which, run, _projects
+        self, _auto_start_status, _service_status, _which, run, _projects
     ):
         manager = DockerManagerTUI.__new__(DockerManagerTUI)
         manager.collection_path = Path("/tmp/docker")
@@ -376,6 +419,7 @@ class DockerServiceTests(unittest.TestCase):
         manager.message = "Docker service completed."
         manager.message_kind = "info"
         manager.service_status = "inactive"
+        manager.auto_start_status = "enabled"
         manager.collection_path = Path("/tmp/docker")
         manager.containers = []
         manager.projects = []

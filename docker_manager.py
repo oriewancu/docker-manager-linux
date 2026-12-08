@@ -183,6 +183,7 @@ class DockerManagerTUI:
         self.projects: list[ComposeProject] = []
         self.docker_error: Optional[str] = None
         self.service_status = "Checking..."
+        self.auto_start_status = "Checking..."
         self.message = ""
         self.message_kind = "info"
         self.colors = bool(curses.has_colors())
@@ -223,6 +224,13 @@ class DockerManagerTUI:
             self.service_status = self.get_service_status()
         except RuntimeError as error:
             self.service_status = f"Error: {error}"
+        if self.service_status == "not installed":
+            self.auto_start_status = "not installed"
+        else:
+            try:
+                self.auto_start_status = self.get_auto_start_status()
+            except RuntimeError as error:
+                self.auto_start_status = f"Error: {error}"
         self.docker_error = None
         self.containers = []
         if shutil.which("docker"):
@@ -259,6 +267,20 @@ class DockerManagerTUI:
             return "inactive"
         if " is running" in lowered_status:
             return "active"
+        if status:
+            return status
+        return "unknown"
+
+    @staticmethod
+    def get_auto_start_status() -> str:
+        if not shutil.which("systemctl"):
+            return "systemctl unavailable"
+        result = run_command(["systemctl", "is-enabled", "docker"])
+        status = (result.stdout or result.stderr).strip()
+        if status in ("enabled", "enabled-runtime"):
+            return "enabled"
+        if status == "not-found":
+            return "not installed"
         if status:
             return status
         return "unknown"
@@ -342,6 +364,7 @@ class DockerManagerTUI:
             0: (
                 ("[s] Start Docker", ord("s")),
                 ("[x] Stop Docker", ord("x")),
+                ("[a] Auto Start", ord("a")),
                 (
                     "[i] Install Docker"
                     if self.service_status == "not installed"
@@ -378,7 +401,7 @@ class DockerManagerTUI:
     def footer_text(self) -> str:
         if self.page == 0:
             install_action = "[i] Install Docker" if self.service_status == "not installed" else "[i] Install status"
-            return f"[s] Start Docker  [x] Stop Docker  {install_action}  [m] Manual guide"
+            return f"[s] Start Docker  [x] Stop Docker  [a] Auto Start  {install_action}  [m] Manual guide"
         if self.page == 1:
             return "[x] Stop  [R] Restart  [l] Logs  [i] Detail Information  [d] Delete"
         if self.page == 2:
@@ -403,10 +426,13 @@ class DockerManagerTUI:
         self.put(14, 3, "Compose collection", self.color(1, True))
         self.put(15, 5, str(self.collection_path), width=width - 8)
         self.put(17, 3, f"{len(self.projects)} Compose project(s) detected")
+        auto_start_color = 2 if self.auto_start_status == "enabled" else 4
+        self.put(19, 3, "Auto Start", self.color(1, True))
+        self.put(19, 15, self.auto_start_status, self.color(auto_start_color))
         if self.docker_error:
-            self.put(19, 3, f"Docker query error: {self.docker_error}", self.color(3), width=width - 6)
+            self.put(21, 3, f"Docker query error: {self.docker_error}", self.color(3), width=width - 6)
         if self.service_status == "not installed":
-            self.put(21, 3, "Docker service is not installed. Use [i] to install it or [m] for the official guide.", self.color(4))
+            self.put(22, 3, "Docker service is not installed. Use [i] to install it or [m] for the official guide.", self.color(4))
 
     def visible_containers(self, page: int) -> list[Container]:
         target_state = "running" if page == 1 else "running"
@@ -602,6 +628,23 @@ class DockerManagerTUI:
                     self.set_message("No supported service manager (systemctl or service) was found.", "error")
                     return
                 self.run_external(["sudo", *service_command], "Docker service")
+        elif key == ord("a"):
+            if self.auto_start_status not in ("enabled", "disabled"):
+                self.set_message(
+                    f"Cannot change Auto Start: status is {self.auto_start_status}.",
+                    "error",
+                )
+                return
+            action = "disable" if self.auto_start_status == "enabled" else "enable"
+            setting = "off" if action == "disable" else "on"
+            if self.confirm(
+                f"Turn Docker Auto Start {setting}? This changes whether Docker starts at boot "
+                "and does not stop it now."
+            ):
+                self.run_external(
+                    ["sudo", "systemctl", action, "docker"],
+                    "Docker Auto Start",
+                )
         elif key == ord("i"):
             self.install_docker()
         elif key == ord("m"):
