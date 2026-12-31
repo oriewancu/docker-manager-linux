@@ -431,6 +431,50 @@ class DockerServiceTests(unittest.TestCase):
         self.assertIn("[s] Start Docker", manager.screen.lines[29])
 
 
+class DockerCleanupTests(unittest.TestCase):
+    def make_manager(self, confirmed):
+        manager = DockerManagerTUI.__new__(DockerManagerTUI)
+        manager.confirm = Mock(return_value=confirmed)
+        manager.run_external = Mock()
+        manager.set_message = Mock()
+        return manager
+
+    @patch("docker_manager.shutil.which", return_value="/usr/bin/docker")
+    def test_cleanup_confirms_and_prunes_unused_images_and_build_cache(self, _which):
+        manager = self.make_manager(confirmed=True)
+
+        manager.handle_overview_key(ord("c"))
+
+        manager.confirm.assert_called_once_with(
+            "Prune unused Docker data across this Docker daemon? This removes all stopped "
+            "containers, unused networks, images not used by any container, and build cache. "
+            "Volumes are kept."
+        )
+        manager.run_external.assert_called_once_with(
+            ["docker", "system", "prune", "--all", "--force"],
+            "Clean unused Docker data",
+        )
+
+    @patch("docker_manager.shutil.which", return_value="/usr/bin/docker")
+    def test_cleanup_does_not_run_when_confirmation_is_cancelled(self, _which):
+        manager = self.make_manager(confirmed=False)
+
+        manager.handle_overview_key(ord("c"))
+
+        manager.confirm.assert_called_once()
+        manager.run_external.assert_not_called()
+
+    @patch("docker_manager.shutil.which", return_value=None)
+    def test_cleanup_reports_missing_docker_cli(self, _which):
+        manager = self.make_manager(confirmed=True)
+
+        manager.handle_overview_key(ord("c"))
+
+        manager.set_message.assert_called_once_with("Docker CLI is not installed.", "error")
+        manager.confirm.assert_not_called()
+        manager.run_external.assert_not_called()
+
+
 class ComposeActionTests(unittest.TestCase):
     def make_manager(self, confirmed):
         manager = DockerManagerTUI.__new__(DockerManagerTUI)

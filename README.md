@@ -74,6 +74,12 @@ Removing a running container stops it first. Container removal does not pass
 Docker's `--volumes` option. Compose down runs without `--volumes`, so named
 volumes are retained; this app never requests volume removal.
 
+On Overview, press `c` to clean unused Docker data after confirmation. This runs
+`docker system prune --all`: it removes all stopped containers, unused networks,
+images not used by any container (including unused tagged images), and build
+cache across the Docker daemon. Docker volumes are not removed. Because this
+cleanup is daemon-wide, it can remove data belonging to other projects too.
+
 ## Uninstall
 
 Run the installed uninstaller:

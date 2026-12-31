@@ -365,6 +365,7 @@ class DockerManagerTUI:
                 ("[s] Start Docker", ord("s")),
                 ("[x] Stop Docker", ord("x")),
                 ("[a] Auto Start", ord("a")),
+                ("[c] Clean unused data", ord("c")),
                 (
                     "[i] Install Docker"
                     if self.service_status == "not installed"
@@ -401,7 +402,10 @@ class DockerManagerTUI:
     def footer_text(self) -> str:
         if self.page == 0:
             install_action = "[i] Install Docker" if self.service_status == "not installed" else "[i] Install status"
-            return f"[s] Start Docker  [x] Stop Docker  [a] Auto Start  {install_action}  [m] Manual guide"
+            return (
+                f"[s] Start Docker  [x] Stop Docker  [a] Auto Start  "
+                f"[c] Clean unused data  {install_action}  [m] Manual guide"
+            )
         if self.page == 1:
             return "[x] Stop  [R] Restart  [l] Logs  [i] Detail Information  [d] Delete"
         if self.page == 2:
@@ -533,6 +537,7 @@ class DockerManagerTUI:
             "Press p to change the collection directory.",
             "",
             "Docker service: s start, x stop (sudo may request your password).",
+            "Overview: c prunes unused Docker data after confirmation; volumes are kept.",
             "Docker group membership grants root-equivalent privileges.",
             "Official guide: https://docs.docker.com/engine/install/",
         ]
@@ -647,6 +652,19 @@ class DockerManagerTUI:
                 )
         elif key == ord("i"):
             self.install_docker()
+        elif key == ord("c"):
+            if not shutil.which("docker"):
+                self.set_message("Docker CLI is not installed.", "error")
+                return
+            if self.confirm(
+                "Prune unused Docker data across this Docker daemon? This removes all stopped "
+                "containers, unused networks, images not used by any container, and build cache. "
+                "Volumes are kept."
+            ):
+                self.run_external(
+                    ["docker", "system", "prune", "--all", "--force"],
+                    "Clean unused Docker data",
+                )
         elif key == ord("m"):
             self.show_text(
                 "Official Docker installation",
